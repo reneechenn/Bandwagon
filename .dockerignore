@@ -1,0 +1,9 @@
+node_modules
+dist
+android
+ios
+# local test accounts and photos never go to the online server
+server-data
+dev-seed.md
+*.md
+.env*
