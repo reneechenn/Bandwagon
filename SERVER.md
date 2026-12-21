@@ -14,27 +14,14 @@ Run **one** copy of the server. It keeps the night in memory, so two copies woul
 
 Railway runs the Dockerfile as it is and has volumes. The Hobby plan costs about $5 a month.
 
-1. Make an account at railway.com.
-2. Install their command line tool, then sign in:
-   ```bash
-   npm i -g @railway/cli
-   ```
-   ```bash
-   railway login
-   ```
-3. From the `bandwagon` folder, create the project and upload the code:
-   ```bash
-   railway init
-   ```
-   ```bash
-   railway up
-   ```
-   The upload leaves out your local test accounts and photos (see `.dockerignore`), so the online server starts empty.
-4. In the Railway dashboard, open the service:
-   - **Volume:** right-click the service → *Attach volume*, mount path `/data`.
-   - **Address:** *Settings → Networking → Generate domain*. You get an https address like `https://bandwagon-production.up.railway.app`.
-   - **Health check (optional):** *Settings → Deploy → Healthcheck path* `/healthz`.
-5. Open `https://<your address>/healthz` in a browser. It should say `ok`. The address on its own opens the web version of the app.
+1. Make an account at railway.com. Signing in with GitHub is easiest.
+2. **New Project → Deploy from GitHub repo → Bandwagon.** Let Railway see the repo if it asks.
+   It finds `railway.json` and the `Dockerfile` and starts building. That takes a few minutes the first time.
+3. **Volume:** on the project canvas, right-click the service → *Attach volume*, mount path `/data`.
+4. **Address:** open the service → *Settings → Networking → Generate domain*. You get an https address like `https://bandwagon-production.up.railway.app`.
+5. Open `https://<your address>/healthz`. It should say `ok`. The address on its own is the Bandwagon website.
+
+Every push to `main` on GitHub redeploys it. Data on the volume stays.
 
 Fly.io (with a volume mounted at `/data`) or Render (a paid instance with a disk at `/data`) also work with the same Dockerfile.
 
@@ -52,10 +39,6 @@ Fly.io (with a volume mounted at `/data`) or Render (a paid instance with a disk
    npm run ios:release
    ```
    These refuse to run until `.env.release` has an https address. `npm run android` and `npm run ios` still point at the server on your Mac, for testing.
-
-## Updating the server
-
-Run `railway up` again. Data on the volume stays.
 
 ## Backups
 

@@ -15,8 +15,8 @@ RUN npm ci --omit=dev
 COPY server ./server
 COPY src ./src
 COPY --from=build /app/dist ./dist
-# /data must be the host's persistent disk (a "volume"), or accounts and photos vanish on redeploy
-VOLUME /data
+# /data must be the host's persistent disk (attach a volume at /data in the host's
+# dashboard), or accounts and photos vanish on redeploy. No VOLUME line: Railway refuses it.
 EXPOSE 8080
 HEALTHCHECK CMD node -e "fetch('http://localhost:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "server/main.ts"]
