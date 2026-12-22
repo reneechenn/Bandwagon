@@ -2,12 +2,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { createCrewServer } from './server/crewServer.ts'
+import { fileStore } from './server/store.ts'
 
 // The crew server lives inside Vite: one port for the app, the API and the
 // live connection, so phones on the same Wi-Fi can all join one night.
 function crewServer(): Plugin {
   const attach = (server: { middlewares: { use: (fn: never) => void }; httpServer: import('node:http').Server | import('node:http2').Http2SecureServer | null }) => {
-    const s = createCrewServer(fileURLToPath(new URL('./server-data', import.meta.url)))
+    const s = createCrewServer(fileStore(fileURLToPath(new URL('./server-data', import.meta.url))))
     server.middlewares.use(s.http as never)
     server.httpServer?.on('upgrade', (req, socket, head) => {
       if (req.url?.startsWith('/ws/crew')) s.upgrade(req, socket, head)

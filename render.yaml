@@ -1,0 +1,13 @@
+# Render reads this: New -> Blueprint -> pick the Bandwagon repo. See SERVER.md.
+services:
+  - type: web
+    name: bandwagon
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      # Render asks for these two; they come from your Supabase project
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

@@ -1,13 +1,12 @@
 // The live crew server. Runs inside the Vite dev/preview server (see
-// vite.config.ts): accounts, crews, invites, photos, and one WebSocket per
+// vite.config.ts) or on its own (main.ts): accounts, crews, invites, photos, and one WebSocket per
 // phone. Every phone gets its own view of the night, so a sealed wish never
 // leaves the server until the rules say it can.
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, createReadStream, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { Store, Tables } from './store.ts';
 import { BOX_PRICE, ITEMS, TRAY_SLOTS } from '../src/data.ts';
 import { DEFAULT_LOOK, cleanLook, type Look } from '../src/look.ts';
 import { applyCrew, newCrewDoc, skipAway, rankScore, restock, viewFor, type ClientMsg, type CrewDoc, type MeView, type PublicProfile } from '../src/shared/game.ts';
@@ -46,22 +45,21 @@ function contactOf(raw: unknown): { email?: string; phone?: string } | null {
 }
 const MAX_CREW = 8;
 
-export function createCrewServer(dir: string) {
-  mkdirSync(join(dir, 'photos'), { recursive: true });
-  const dbFile = join(dir, 'db.json');
-  const db: DB = existsSync(dbFile) ? JSON.parse(readFileSync(dbFile, 'utf8')) : { accounts: {}, sessions: {}, crews: {} };
+export function createCrewServer(store: Store) {
+  const db = store.initial as unknown as DB;
 
+  // saves happen one at a time, shortly after a change; a failed one is tried again
   let saveT: ReturnType<typeof setTimeout> | undefined;
-  const write = () => {
-    writeFileSync(dbFile + '.tmp', JSON.stringify(db));
-    renameSync(dbFile + '.tmp', dbFile);
-  };
-  const save = () => {
+  let saving: Promise<void> = Promise.resolve();
+  const write = () => (saving = saving.catch(() => {}).then(() => store.save(db as unknown as Tables)));
+  const save = (wait = 200) => {
     clearTimeout(saveT);
-    saveT = setTimeout(write, 200);
+    saveT = setTimeout(() => {
+      write().catch((e) => { console.error('could not save, trying again:', (e as Error).message); save(5000); });
+    }, wait);
   };
   /** Write now (before the server stops). */
-  const flush = () => { clearTimeout(saveT); write(); };
+  const flush = () => { clearTimeout(saveT); return write(); };
 
   // wrong-password limit: 8 tries per login per 15 minutes
   const tries = new Map<string, { n: number; until: number }>();
@@ -155,7 +153,7 @@ export function createCrewServer(dir: string) {
         return;
       }
       const u = sockets.get(ws);
-      if (!u) return;
+      if (!u || msg.type === 'ping') return;
       const a = db.accounts[u];
       const crew = db.crews[a.crewId];
       const fail = (m: string) => send(ws, { type: 'error', msg: m });
@@ -305,6 +303,7 @@ export function createCrewServer(dir: string) {
     return Object.values(db.accounts).find((a) => (c.email && a.email === c.email) || (c.phone && a.phone === c.phone));
   };
 
+  const uploading = new Set<string>();
   async function http(req: IncomingMessage, res: ServerResponse, next: () => void) {
     const url = new URL(req.url || '/', 'http://x');
     if (!url.pathname.startsWith('/api/')) return next();
@@ -351,31 +350,33 @@ export function createCrewServer(dir: string) {
       if (m && PHOTO_ID.test(m[1])) {
         const u = bearer(req);
         if (!u) return json(res, 401, { error: 'log in first' });
-        const file = join(dir, 'photos', m[1] + '.img');
+        const owner = store.photoOwner(m[1]);
         if (req.method === 'PUT') {
-          if (existsSync(file)) return json(res, 409, { error: 'exists' });
-          writeFileSync(file, await body(req, 8 * 1024 * 1024));
-          writeFileSync(file + '.owner', u);
+          if (owner || uploading.has(m[1])) return json(res, 409, { error: 'exists' });
+          uploading.add(m[1]);
+          try { await store.putPhoto(m[1], u, await body(req, 8 * 1024 * 1024)); } finally { uploading.delete(m[1]); }
           return json(res, 200, { ok: true });
         }
         if (req.method === 'GET') {
-          if (!existsSync(file)) return json(res, 404, { error: 'not found' });
-          const owner = readFileSync(file + '.owner', 'utf8');
+          if (!owner) return json(res, 404, { error: 'not found' });
           // a proof photo stays sealed for everyone but its taker until the night ends
           const c = db.crews[db.accounts[u].crewId];
           const inCrew = c?.photos.some((p) => p.id === m[1]);
           const unsealed = inCrew && c.night.status === 'ended';
           if (owner !== u && !unsealed) return json(res, 403, { error: 'sealed until the debrief' });
+          const photo = await store.getPhoto(m[1]);
           res.setHeader('content-type', 'image/jpeg');
-          res.setHeader('content-length', String(statSync(file).size));
+          res.setHeader('content-length', String(photo.length));
           res.setHeader('cache-control', 'private, max-age=86400');
-          createReadStream(file).pipe(res);
+          res.end(photo);
           return;
         }
       }
       return json(res, 404, { error: 'not found' });
     } catch (e) {
-      return json(res, 400, { error: (e as Error).message || 'bad request' });
+      const m = (e as Error).message || 'bad request';
+      if (m.startsWith('supabase ') || (e as Error).name === 'TimeoutError') { console.error(m); return json(res, 503, { error: 'can’t reach the photos right now. try again' }); }
+      return json(res, 400, { error: m });
     }
   }
 

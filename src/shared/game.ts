@@ -545,6 +545,7 @@ export function viewFor(doc: CrewDoc, me: string, profile: (u: string) => Public
 export interface MeView { username: string; name: string; pts: number; xp: number; nights: number; pet: string | null; items: Record<string, number>; look: Look; looked: boolean; contact: string; invites: { crewId: string; crewName: string; host: string }[] }
 export type ClientMsg =
   | { type: 'auth'; token: string }
+  | { type: 'ping' }
   | { type: 'act'; action: CrewAction }
   | { type: 'invite'; username: string }
   | { type: 'join'; code: string }

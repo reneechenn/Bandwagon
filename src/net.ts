@@ -124,6 +124,8 @@ class Conn {
   }
 }
 export const conn = new Conn();
+// free hosts put a server to sleep after 15 quiet minutes, so an open app says hi now and then
+if (typeof window !== 'undefined') window.setInterval(() => { if (conn.online) conn.send({ type: 'ping' }); }, 4 * 60 * 1000);
 // come back to life when the phone wakes up
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token() && !conn.online) conn.connect(); });

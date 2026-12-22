@@ -1,35 +1,48 @@
-# Putting the Bandwagon server online
+# Putting Bandwagon online
 
-The phone apps need a server that's always on, so crews can sign up, join a night and share photos.
-Everything for that is ready here: the server runs on its own with `npm run server`, and the `Dockerfile` builds it for a host.
+One server runs the website, the accounts and the live nights. It needs to be always reachable, so it goes on a host.
+Run **one** copy only: it keeps the night in memory, so two copies would each see a different night.
 
-## What it stores
+## Free: Supabase + Render
 
-All accounts, crews and nights are kept in one file, `db.json`, and photos go in a `photos` folder. Both live in the folder named by `DATA_DIR`.
-On a host, that folder **must be a persistent disk** (most hosts call it a *volume*). Otherwise everything is wiped every time the server restarts or you update it.
+Supabase keeps the accounts, crews and photos. Render runs the server and the website.
 
-Run **one** copy of the server. It keeps the night in memory, so two copies would each see a different night.
+### 1. Supabase (where things are saved)
 
-## Recommended: Railway
+1. Make an account at supabase.com and create a project. Any name; pick a region near you.
+2. Open **SQL Editor**, paste in everything from `supabase.sql`, and press **Run**.
+3. Keep these two ready for the next part:
+   - **Project URL**, from the **Connect** button: `https://something.supabase.co`
+   - **Secret key**, from **Settings > API Keys**: starts with `sb_secret_`. Not the publishable one.
 
-Railway runs the Dockerfile as it is and has volumes. The Hobby plan costs about $5 a month.
+The secret key opens everyone's data. Only paste it into Render: never into the code, GitHub or a chat.
 
-1. Make an account at railway.com. Signing in with GitHub is easiest.
-2. **New Project → Deploy from GitHub repo → Bandwagon.** Let Railway see the repo if it asks.
-   It finds `railway.json` and the `Dockerfile` and starts building. That takes a few minutes the first time.
-3. **Volume:** on the project canvas, right-click the service → *Attach volume*, mount path `/data`.
-4. **Address:** open the service → *Settings → Networking → Generate domain*. You get an https address like `https://bandwagon-production.up.railway.app`.
-5. Open `https://<your address>/healthz`. It should say `ok`. The address on its own is the Bandwagon website.
+### 2. Render (what runs it)
 
-Every push to `main` on GitHub redeploys it. Data on the volume stays.
+1. Make an account at render.com, signing in with GitHub.
+2. **New > Blueprint**, then pick the Bandwagon repo. It reads `render.yaml`.
+3. It asks for `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Paste in the two from above and deploy.
+4. When it's live, Render shows the address, like `https://bandwagon.onrender.com`. That's the website.
 
-Fly.io (with a volume mounted at `/data`) or Render (a paid instance with a disk at `/data`) also work with the same Dockerfile.
+If the deploy fails, open its **Logs**: the server says what's wrong with the Supabase settings.
+
+### What free means
+
+- With nobody on it for 15 minutes, Render puts the server to sleep. The next visit takes about a minute to load. An open app keeps it awake.
+- Supabase pauses a project after about a week without use. Press restore in its dashboard, then restart the service on Render.
+- Supabase's free photo space is 1 GB. Photos are never deleted, so it fills up eventually.
+- Every push to `main` restarts the server. Don't push while a crew is out: the last few moves could be lost.
+
+## Paid: a host with a disk
+
+On Railway (about $5 a month) or similar, the server never sleeps and needs no Supabase: it saves to a disk.
+Deploy the GitHub repo, attach a volume at `/data`, and generate a domain. Without the volume, everything is wiped on each update.
 
 ## Point the apps at it
 
 1. Put the address in `.env.release`, with no slash at the end:
    ```
-   VITE_API_URL=https://bandwagon-production.up.railway.app
+   VITE_API_URL=https://bandwagon.onrender.com
    ```
 2. Build the store versions:
    ```bash
@@ -42,7 +55,7 @@ Fly.io (with a volume mounted at `/data`) or Render (a paid instance with a disk
 
 ## Backups
 
-Download a copy of `db.json` and the `photos` folder from the volume now and then (Railway: *Volume → Backups*). If the volume is lost, so is everyone's account.
+Free Supabase projects have no automatic backups. Now and then, open **Table Editor > bandwagon_data** and export it as CSV, and download the photos from **Storage**.
 
 ## Settings
 
@@ -50,6 +63,7 @@ Download a copy of `db.json` and the `photos` folder from the volume now and the
 |-----------|---------------------------------------------|-----------------|
 | `PORT`    | where it listens (hosts set this)           | 8080            |
 | `DATA_DIR`| where accounts and photos are kept          | `./server-data` |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | save to Supabase instead of `DATA_DIR` | not set |
 | `WEB_DIR` | the built web app it also serves            | `./dist`        |
 
 ## Already in place
@@ -58,4 +72,5 @@ Download a copy of `db.json` and the `photos` folder from the volume now and the
 - After 8 wrong passwords, that login is locked for 15 minutes.
 - Sealed photos can only be opened by the person who took them until the debrief.
 - Upload size limits: 8 MB per photo, 64 KB per live message.
-- On a restart the latest data is written to disk first.
+- On a restart the latest data is saved first. If Supabase can't be reached, the server keeps trying.
+- On Render, the server refuses to start without the Supabase settings, so accounts can't be saved somewhere that gets wiped.

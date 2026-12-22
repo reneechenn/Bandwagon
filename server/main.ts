@@ -5,17 +5,33 @@
 //   DATA_DIR  where accounts and photos are kept. Point it at the host's
 //             persistent disk, or everything is lost on each redeploy.
 //             Default ./server-data
+//   SUPABASE_URL, SUPABASE_SECRET_KEY
+//             keep everything in a Supabase project instead of DATA_DIR
+//             (run supabase.sql there first)
 //   WEB_DIR   the built web app to serve as well (npm run build). Default ./dist
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { createCrewServer } from './crewServer.ts';
+import { fileStore, supabaseStore } from './store.ts';
 
 const PORT = Number(process.env.PORT) || 8080;
 const DATA_DIR = resolve(process.env.DATA_DIR || 'server-data');
 const WEB_DIR = resolve(process.env.WEB_DIR || 'dist');
 
-const crew = createCrewServer(DATA_DIR);
+const { SUPABASE_URL, SUPABASE_SECRET_KEY, RENDER } = process.env;
+if (!!SUPABASE_URL !== !!SUPABASE_SECRET_KEY || (RENDER && !SUPABASE_URL && !process.env.DATA_DIR_IS_A_DISK)) {
+  // Render's free plan wipes its files, so never quietly save accounts there
+  console.error('Set both SUPABASE_URL and SUPABASE_SECRET_KEY (see SERVER.md). On a paid Render disk, set DATA_DIR_IS_A_DISK=1 instead.');
+  process.exit(1);
+}
+const store = SUPABASE_URL
+  ? await supabaseStore(SUPABASE_URL, SUPABASE_SECRET_KEY!).catch((e) => {
+      console.error('Could not open Supabase. Is the project paused, the key right, and supabase.sql run?\n', (e as Error).message);
+      process.exit(1);
+    })
+  : fileStore(DATA_DIR);
+const crew = createCrewServer(store);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -46,9 +62,12 @@ server.on('upgrade', (req, socket, head) => {
   if (req.url?.startsWith('/ws/crew')) crew.upgrade(req, socket, head);
   else socket.destroy();
 });
-server.listen(PORT, () => console.log(`bandwagon server on :${PORT} · data in ${DATA_DIR}`));
+server.listen(PORT, () => console.log(`bandwagon server on :${PORT} · data in ${SUPABASE_URL ? 'Supabase' : DATA_DIR}`));
 
 // hosts send SIGTERM before a restart: write the latest data first
-const stop = () => { crew.flush(); server.close(); process.exit(0); };
+const stop = () => {
+  server.close();
+  crew.flush().then(() => process.exit(0), (e) => { console.error('last save failed:', (e as Error).message); process.exit(1); });
+};
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
